@@ -1,0 +1,48 @@
+name: Supabase RLS & Audit CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/**"
+      - "tests/**"
+      - ".github/workflows/supabase-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/**"
+      - "tests/**"
+      - ".github/workflows/supabase-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: supabase-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rls-isolation-tests:
+    name: Verify Migrations & Tenant Isolation (pgTAP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start local Supabase stack
+        run: supabase start -x studio,inbucket,imgproxy,edge-runtime,logflare,vector
+
+      - name: Reset database and apply migrations
+        run: supabase db reset --no-seed
+
+      - name: Run pgTAP tenant-isolation & audit immutability suite
+        run: supabase test db tests/rls_isolation.test.sql
+
+      - name: Stop Supabase stack
+        if: always()
+        run: supabase stop --no-backup
